@@ -1,0 +1,30 @@
+---
+- name: Deploy web calculator to Nginx
+  hosts: local
+  become: true
+
+  vars:
+    web_root: /var/www/nairith/web-page
+
+  tasks:
+    - name: Ensure destination web directory exists
+      ansible.builtin.file:
+        path: "{{ web_root }}"
+        state: directory
+        owner: www-data
+        group: www-data
+        mode: "0755"
+
+    - name: Copy static calculator files
+      ansible.builtin.copy:
+        src: "{{ playbook_dir }}/../web-page/"
+        dest: "{{ web_root }}/"
+        owner: www-data
+        group: www-data
+        mode: "0644"
+        directory_mode: "0755"
+
+    - name: Reload nginx
+      ansible.builtin.service:
+        name: nginx
+        state: reloaded

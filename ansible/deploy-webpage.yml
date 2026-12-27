@@ -1,10 +1,11 @@
 ---
 - name: Deploy web calculator to Nginx
-  hosts: local
+  hosts: web
   become: true
 
   vars:
     web_root: /var/www/nairith/web-page
+    nginx_site_config: /etc/nginx/sites-available/default
 
   tasks:
     - name: Ensure destination web directory exists
@@ -23,8 +24,57 @@
         group: www-data
         mode: "0644"
         directory_mode: "0755"
+      notify: Reload nginx
 
-    - name: Reload nginx
+    - name: Check if Nginx config already defines /nairith/web-page
+      ansible.builtin.command:
+        argv:
+          - grep
+          - -Eq
+          - 'location[[:space:]]+(=[[:space:]]+|\^~[[:space:]]+)?/nairith/web-page'
+          - "{{ nginx_site_config }}"
+      register: nginx_location_check
+      changed_when: false
+      failed_when: false
+
+    - name: Check if Nginx config has Ansible-managed nairith-webpage block
+      ansible.builtin.command:
+        argv:
+          - grep
+          - -q
+          - "BEGIN ANSIBLE MANAGED nairith-webpage"
+          - "{{ nginx_site_config }}"
+      register: nginx_marker_check
+      changed_when: false
+      failed_when: false
+
+    - name: Ensure Nginx subpath config exists for /nairith/web-page
+      ansible.builtin.blockinfile:
+        path: "{{ nginx_site_config }}"
+        marker: "    # {mark} ANSIBLE MANAGED nairith-webpage"
+        insertbefore: '^\s*location\s+/\s*\{'
+        block: |
+            location = /nairith/web-page {
+                return 301 /nairith/web-page/;
+            }
+
+            location ^~ /nairith/web-page/ {
+                alias /var/www/nairith/web-page/;
+                index index.html;
+                try_files $uri $uri/ =404;
+            }
+      when: nginx_marker_check.rc == 0 or nginx_location_check.rc != 0
+      notify: Reload nginx
+
+  handlers:
+    - name: Validate nginx configuration
+      ansible.builtin.command:
+        cmd: nginx -t
+      changed_when: false
+      listen: Reload nginx
+
+    - name: Reload nginx service
       ansible.builtin.service:
         name: nginx
         state: reloaded
+      listen: Reload nginx
